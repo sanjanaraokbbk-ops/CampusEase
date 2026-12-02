@@ -65,6 +65,52 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function formatFirestoreErrorMessage(
+  error: unknown,
+  fallback = 'Something went wrong while syncing with Firebase.'
+): string {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  if (!raw) return fallback;
+
+  try {
+    const parsed = JSON.parse(raw) as {
+      error?: string;
+      operationType?: string;
+      path?: string | null;
+    };
+    if (parsed && typeof parsed.error === 'string') {
+      const lower = parsed.error.toLowerCase();
+      if (lower.includes('quota exceeded')) {
+        return 'Daily Firestore free-tier quota has been reached. Quota resets tomorrow.';
+      }
+      if (lower.includes('permission') || lower.includes('insufficient')) {
+        return 'Permission denied by Firestore security rules. Please verify your sign-in and input details.';
+      }
+      if (lower.includes('offline') || lower.includes('network')) {
+        return 'You appear to be offline. Please check your internet connection and retry.';
+      }
+      return parsed.error;
+    }
+  } catch {
+    // Plain error message
+  }
+
+  const lowerRaw = raw.toLowerCase();
+  if (lowerRaw.includes('auth/popup-blocked')) {
+    return 'Sign-in popup was blocked by your browser. Please allow popups for this site and try again.';
+  }
+  if (lowerRaw.includes('auth/cancelled-popup-request')) {
+    return 'Another sign-in popup is already open. Please finish signing in there.';
+  }
+  if (lowerRaw.includes('auth/network-request-failed')) {
+    return 'Network error during sign-in. Please check your connection and try again.';
+  }
+  if (lowerRaw.includes('auth/unauthorized-domain')) {
+    return 'This preview domain is not authorized for Firebase sign-in yet.';
+  }
+  return raw;
+}
+
 async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));

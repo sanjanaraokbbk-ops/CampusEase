@@ -16,6 +16,7 @@ import {
   PICKUP_POINT_LOCATIONS,
 } from '../data/catalog';
 import { CartDetailedItem, PlaceOrderInput } from '../hooks/useCampusStore';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 import {
   FulfillmentMethod,
   Order,
@@ -165,7 +166,7 @@ export function CheckoutView({
     } catch (err) {
       setErrors((prev) => ({
         ...prev,
-        cart: err instanceof Error ? err.message : 'Unable to place order right now.',
+        cart: formatFirestoreErrorMessage(err, 'Unable to place order right now.'),
       }));
     } finally {
       setSubmitting(false);
@@ -284,6 +285,7 @@ export function CheckoutView({
               <input
                 id="chk-name"
                 type="text"
+                maxLength={100}
                 value={studentName}
                 onChange={(e) => {
                   setStudentName(e.target.value);
@@ -335,6 +337,7 @@ export function CheckoutView({
                 <input
                   id="chk-email"
                   type="email"
+                  maxLength={120}
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
@@ -382,6 +385,7 @@ export function CheckoutView({
               <textarea
                 id="chk-notes"
                 rows={3}
+                maxLength={400}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Room number, preferred handoff window, or delivery instructions..."
@@ -436,10 +440,10 @@ export function CheckoutView({
                         </span>
                         <button
                           type="button"
-                          disabled={!product.available}
+                          disabled={!product.available || quantity >= 20}
                           onClick={() => onUpdateQty(product.id, quantity + 1)}
                           aria-label={`Increase ${product.name}`}
-                          className="w-7 h-7 inline-flex items-center justify-center text-[#3B1D6E] hover:bg-[#F5F2FB] disabled:opacity-40 rounded-r-lg cursor-pointer"
+                          className="w-7 h-7 inline-flex items-center justify-center text-[#3B1D6E] hover:bg-[#F5F2FB] disabled:opacity-40 disabled:cursor-not-allowed rounded-r-lg cursor-pointer"
                         >
                           <Plus className="w-3 h-3" />
                         </button>

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Minus, Plus, ShieldCheck, ShoppingBag, X } from 'lucide-react';
 import { Product } from '../types/campus';
 import { ProductImage } from './ProductImage';
@@ -19,6 +20,20 @@ export function ProductModal({
   onUpdateQty,
   onOpenCart,
 }: ProductModalProps) {
+  useEffect(() => {
+    if (!product) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [product, onClose]);
+
   if (!product) return null;
 
   return (
@@ -112,9 +127,10 @@ export function ProductModal({
                   </span>
                   <button
                     type="button"
+                    disabled={quantityInCart >= 20}
                     onClick={() => onUpdateQty(product.id, quantityInCart + 1)}
                     aria-label="Increase quantity"
-                    className="w-9 h-9 rounded-lg inline-flex items-center justify-center text-[#3B1D6E] hover:bg-[#EFEAF9] cursor-pointer"
+                    className="w-9 h-9 rounded-lg inline-flex items-center justify-center text-[#3B1D6E] hover:bg-[#EFEAF9] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                   </button>

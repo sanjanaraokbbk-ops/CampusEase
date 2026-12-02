@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   ArrowRight,
   Building2,
@@ -32,6 +33,8 @@ export function OrderConfirmationView({
   onAdvanceStatus,
   onNavigate,
 }: OrderConfirmationViewProps) {
+  const [advancing, setAdvancing] = useState(false);
+
   if (!order) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-20 text-center">
@@ -116,11 +119,21 @@ export function OrderConfirmationView({
             {nextStage && (
               <button
                 type="button"
-                onClick={() => onAdvanceStatus(order.id, nextStage)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#D4C7EC] bg-[#FAF8FE] hover:bg-[#EFEAF9] text-xs font-semibold text-[#3B1D6E] transition-colors self-start sm:self-auto cursor-pointer"
+                disabled={advancing}
+                onClick={async () => {
+                  setAdvancing(true);
+                  try {
+                    await onAdvanceStatus(order.id, nextStage);
+                  } finally {
+                    setAdvancing(false);
+                  }
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#D4C7EC] bg-[#FAF8FE] hover:bg-[#EFEAF9] disabled:opacity-60 text-xs font-semibold text-[#3B1D6E] transition-colors self-start sm:self-auto cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Simulate Next Stage: {nextStage}</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${advancing ? 'animate-spin' : ''}`} />
+                <span>
+                  {advancing ? 'Updating Status...' : `Simulate Next Stage: ${nextStage}`}
+                </span>
               </button>
             )}
           </div>

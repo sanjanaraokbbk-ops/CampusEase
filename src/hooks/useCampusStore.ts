@@ -27,6 +27,7 @@ import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
   db,
+  formatFirestoreErrorMessage,
   googleProvider,
   handleFirestoreError,
   OperationType,
@@ -133,6 +134,7 @@ export function useCampusStore() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [canListAll, setCanListAll] = useState(false);
 
   const [firestoreProductOverrides, setFirestoreProductOverrides] = useState<
     Record<string, Partial<Product>>
@@ -145,6 +147,7 @@ export function useCampusStore() {
   const [profileCreatedAt, setProfileCreatedAt] = useState<Timestamp | null>(null);
   const [dataLoading, setDataLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [fatalFirestoreError, setFatalFirestoreError] = useState<Error | null>(null);
 
   // Persist shopping cart locally so browsing works seamlessly before sign-in and across reloads
   useEffect(() => {
@@ -153,12 +156,16 @@ export function useCampusStore() {
 
   // 1. Firebase Auth state listener
   useEffect(() => {
+    let active = true;
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
+      if (!active) return;
       setAuthError(null);
+      setFatalFirestoreError(null);
 
       if (!nextUser) {
+        setUser(null);
         setIsAdmin(false);
+        setCanListAll(false);
         setOrders([]);
         setBookings([]);
         setProfile(DEFAULT_STUDENT_PROFILE);
@@ -170,26 +177,40 @@ export function useCampusStore() {
       }
 
       const bootstrapped =
-        Boolean(nextUser.emailVerified) && nextUser.email === BOOTSTRAPPED_ADMIN_EMAIL;
+        Boolean(nextUser.emailVerified) &&
+        nextUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
 
       if (bootstrapped) {
+        setUser(nextUser);
         setIsAdmin(true);
+        setCanListAll(true);
         setAuthReady(true);
         return;
       }
 
-      // Check trusted /admins/{uid} collection
+      // Pause listener attachment until trusted /admins/{uid} lookup completes
+      setAuthReady(false);
+      setUser(nextUser);
+      setCanListAll(false);
+
       try {
         const adminSnap = await getDoc(doc(db, 'admins', nextUser.uid));
+        if (!active) return;
         setIsAdmin(adminSnap.exists());
       } catch {
+        if (!active) return;
         setIsAdmin(false);
       } finally {
-        setAuthReady(true);
+        if (active) {
+          setAuthReady(true);
+        }
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   // 2. Public Firestore catalog overrides listener (/products)
@@ -231,6 +252,18 @@ export function useCampusStore() {
     setDataLoading(true);
     setSyncError(null);
 
+    const captureSnapshotError = (error: unknown, op: OperationType, path: string) => {
+      setDataLoading(false);
+      setSyncError(formatFirestoreErrorMessage(error));
+      try {
+        handleFirestoreError(error, op, path);
+      } catch (structuredErr) {
+        setFatalFirestoreError(
+          structuredErr instanceof Error ? structuredErr : new Error(String(structuredErr))
+        );
+      }
+    };
+
     // Profile listener
     const profileRef = doc(db, 'users', user.uid);
     const unsubProfile = onSnapshot(
@@ -260,14 +293,11 @@ export function useCampusStore() {
           });
         }
       },
-      (error) => {
-        setSyncError(error.message);
-        handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
-      }
+      (error) => captureSnapshotError(error, OperationType.GET, `users/${user.uid}`)
     );
 
-    // Orders listener (Admin sees all orders; Students see their own orders enforced by rules)
-    const ordersQuery = isAdmin
+    // Orders listener (Bootstrapped admin sees all orders; Students see their own orders enforced by rules)
+    const ordersQuery = canListAll
       ? collection(db, 'orders')
       : query(collection(db, 'orders'), where('userId', '==', user.uid));
 
@@ -299,15 +329,11 @@ export function useCampusStore() {
         setOrders(loaded);
         setDataLoading(false);
       },
-      (error) => {
-        setDataLoading(false);
-        setSyncError(error.message);
-        handleFirestoreError(error, OperationType.LIST, 'orders');
-      }
+      (error) => captureSnapshotError(error, OperationType.LIST, 'orders')
     );
 
-    // Bookings listener (Admin sees all bookings; Students see their own bookings enforced by rules)
-    const bookingsQuery = isAdmin
+    // Bookings listener (Bootstrapped admin sees all bookings; Students see their own bookings enforced by rules)
+    const bookingsQuery = canListAll
       ? collection(db, 'bookings')
       : query(collection(db, 'bookings'), where('userId', '==', user.uid));
 
@@ -339,10 +365,7 @@ export function useCampusStore() {
 
         setBookings(loaded);
       },
-      (error) => {
-        setSyncError(error.message);
-        handleFirestoreError(error, OperationType.LIST, 'bookings');
-      }
+      (error) => captureSnapshotError(error, OperationType.LIST, 'bookings')
     );
 
     return () => {
@@ -350,7 +373,7 @@ export function useCampusStore() {
       unsubOrders();
       unsubBookings();
     };
-  }, [authReady, user, isAdmin]);
+  }, [authReady, user, canListAll]);
 
   // Merge catalog with live Firestore availability overrides
   const products: Product[] = useMemo(() => {
@@ -387,7 +410,10 @@ export function useCampusStore() {
   );
 
   const cartSubtotal = useMemo(
-    () => cartItems.reduce((sum, item) => sum + item.lineTotal, 0),
+    () =>
+      cartItems
+        .filter((item) => item.product.available)
+        .reduce((sum, item) => sum + item.lineTotal, 0),
     [cartItems]
   );
 
@@ -446,9 +472,9 @@ export function useCampusStore() {
       await signInWithPopup(auth, googleProvider);
       return true;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Unable to sign in with Google.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setAuthError(msg);
+      const rawMsg = error instanceof Error ? error.message : 'Unable to sign in with Google.';
+      if (!rawMsg.includes('popup-closed-by-user')) {
+        setAuthError(formatFirestoreErrorMessage(error, 'Unable to sign in with Google.'));
       }
       return false;
     } finally {
@@ -466,9 +492,12 @@ export function useCampusStore() {
   }, []);
 
   const saveProfileToFirestore = useCallback(
-    async (nextProfile: StudentProfile) => {
+    async (nextProfile: StudentProfile, { silent = false } = {}) => {
       const currentUser = auth.currentUser;
-      if (!currentUser) return;
+      if (!currentUser) {
+        if (!silent) throw new Error('Please sign in to save your student profile.');
+        return;
+      }
 
       const sanitized: StudentProfile = {
         name: sanitizeText(nextProfile.name || currentUser.displayName || 'Student', 100),
@@ -482,8 +511,29 @@ export function useCampusStore() {
         ),
       };
 
-      // Validate 10-digit mobile and email before writing to satisfy strict rules
-      if (!/^[0-9]{10}$/.test(sanitized.mobile) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sanitized.email)) {
+      // Validate all fields strictly against firestore.rules before writing
+      if (sanitized.name.length < 2) {
+        if (!silent) throw new Error('Full name must be at least 2 characters.');
+        return;
+      }
+      if (sanitized.studentId.length < 1) {
+        if (!silent) throw new Error('Student ID is required.');
+        return;
+      }
+      if (sanitized.program.length < 2) {
+        if (!silent) throw new Error('Program must be at least 2 characters.');
+        return;
+      }
+      if (!/^[0-9]{10}$/.test(sanitized.mobile)) {
+        if (!silent) throw new Error('Please enter a valid 10-digit mobile number.');
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sanitized.email)) {
+        if (!silent) throw new Error('Please enter a valid email address.');
+        return;
+      }
+      if (sanitized.defaultLocation.length < 2) {
+        if (!silent) throw new Error('Please choose a valid campus location.');
         return;
       }
 
@@ -567,13 +617,16 @@ export function useCampusStore() {
       setCart([]);
 
       // Best-effort sync of student profile defaults
-      saveProfileToFirestore({
-        ...profile,
-        name: cleanStudentName,
-        mobile: cleanMobile,
-        email: cleanEmail,
-        defaultLocation: cleanLocation,
-      }).catch(() => undefined);
+      saveProfileToFirestore(
+        {
+          ...profile,
+          name: cleanStudentName,
+          mobile: cleanMobile,
+          email: cleanEmail,
+          defaultLocation: cleanLocation,
+        },
+        { silent: true }
+      ).catch(() => undefined);
 
       return {
         id: orderId,
@@ -647,13 +700,16 @@ export function useCampusStore() {
         handleFirestoreError(error, OperationType.CREATE, path);
       }
 
-      saveProfileToFirestore({
-        ...profile,
-        name: cleanStudentName,
-        mobile: cleanMobile,
-        email: cleanEmail,
-        defaultLocation: cleanLocation,
-      }).catch(() => undefined);
+      saveProfileToFirestore(
+        {
+          ...profile,
+          name: cleanStudentName,
+          mobile: cleanMobile,
+          email: cleanEmail,
+          defaultLocation: cleanLocation,
+        },
+        { silent: true }
+      ).catch(() => undefined);
 
       return {
         id: bookingId,
@@ -762,6 +818,7 @@ export function useCampusStore() {
     isAdmin,
     dataLoading,
     syncError,
+    fatalFirestoreError,
     products,
     cartItems,
     cartCount,

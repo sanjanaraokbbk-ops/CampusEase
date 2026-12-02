@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { ALL_CAMPUS_LOCATIONS } from '../data/catalog';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 import {
   FulfillmentMethod,
   Order,
@@ -114,12 +115,29 @@ export function StudentDashboardView({
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
     setProfileError(null);
+    const cleanName = draftProfile.name.trim();
+    const cleanStudentId = draftProfile.studentId.trim();
+    const cleanProgram = draftProfile.program.trim();
     const cleanPhone = draftProfile.mobile.replace(/\D/g, '');
+    const cleanEmail = draftProfile.email.trim();
+
+    if (cleanName.length < 2) {
+      setProfileError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+    if (cleanStudentId.length < 1) {
+      setProfileError('Please enter your Student ID.');
+      return;
+    }
+    if (cleanProgram.length < 2) {
+      setProfileError('Please enter your academic program (at least 2 characters).');
+      return;
+    }
     if (cleanPhone.length !== 10) {
       setProfileError('Please enter a valid 10-digit mobile number.');
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draftProfile.email.trim())) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setProfileError('Please enter a valid email address.');
       return;
     }
@@ -128,15 +146,17 @@ export function StudentDashboardView({
     try {
       await onUpdateProfile({
         ...draftProfile,
-        name: draftProfile.name.trim() || profile.name,
+        name: cleanName,
+        studentId: cleanStudentId,
+        program: cleanProgram,
         mobile: cleanPhone,
-        email: draftProfile.email.trim(),
+        email: cleanEmail,
       });
       setEditingProfile(false);
       setSavedNotice(true);
       window.setTimeout(() => setSavedNotice(false), 2500);
     } catch (err) {
-      setProfileError(err instanceof Error ? err.message : 'Unable to update profile.');
+      setProfileError(formatFirestoreErrorMessage(err, 'Unable to update profile.'));
     } finally {
       setSavingProfile(false);
     }

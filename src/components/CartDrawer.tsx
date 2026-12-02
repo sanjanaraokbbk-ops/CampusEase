@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import { CartDetailedItem } from '../hooks/useCampusStore';
 import { ProductImage } from './ProductImage';
@@ -23,6 +24,20 @@ export function CartDrawer({
   onContinueShopping,
   onCheckout,
 }: CartDrawerProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const hasUnavailableItems = items.some((item) => !item.product.available);
@@ -138,10 +153,10 @@ export function CartDrawer({
                         </span>
                         <button
                           type="button"
-                          disabled={!product.available}
+                          disabled={!product.available || quantity >= 20}
                           onClick={() => onUpdateQty(product.id, quantity + 1)}
                           aria-label={`Increase quantity of ${product.name}`}
-                          className="w-8 h-8 inline-flex items-center justify-center text-[#3B1D6E] hover:bg-[#EFEAF9] disabled:opacity-40 rounded-r-lg transition-colors cursor-pointer"
+                          className="w-8 h-8 inline-flex items-center justify-center text-[#3B1D6E] hover:bg-[#EFEAF9] disabled:opacity-40 disabled:cursor-not-allowed rounded-r-lg transition-colors cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>

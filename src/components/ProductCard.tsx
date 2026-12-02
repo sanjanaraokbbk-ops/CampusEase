@@ -94,9 +94,10 @@ export function ProductCard({
               </span>
               <button
                 type="button"
+                disabled={quantity >= 20}
                 onClick={() => onUpdateQty(product.id, quantity + 1)}
                 aria-label={`Increase quantity of ${product.name}`}
-                className="w-8 h-9 inline-flex items-center justify-center text-[#3B1D6E] hover:bg-[#EFEAF9] rounded-r-xl transition-colors cursor-pointer"
+                className="w-8 h-9 inline-flex items-center justify-center text-[#3B1D6E] hover:bg-[#EFEAF9] disabled:opacity-40 disabled:cursor-not-allowed rounded-r-xl transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>

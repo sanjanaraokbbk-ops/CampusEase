@@ -12,6 +12,7 @@ import { ProductModal } from './components/ProductModal';
 import { ServicesView } from './components/ServicesView';
 import { StudentDashboardView } from './components/StudentDashboardView';
 import { useCampusStore } from './hooks/useCampusStore';
+import { formatFirestoreErrorMessage } from './lib/firebase';
 import { Order, PageView, Product, ProductCategory } from './types/campus';
 
 const VALID_VIEWS: PageView[] = [
@@ -37,10 +38,19 @@ export default function App() {
   const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'All'>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [cartOpen, setCartOpen] = useState(false);
-  const [inspectedProduct, setInspectedProduct] = useState<Product | null>(null);
+  const [inspectedProductId, setInspectedProductId] = useState<string | null>(null);
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
   const [lastPlacedOrder, setLastPlacedOrder] = useState<Order | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const inspectedProduct = useMemo(
+    () => (inspectedProductId ? store.products.find((p) => p.id === inspectedProductId) ?? null : null),
+    [inspectedProductId, store.products]
+  );
+
+  const handleInspectProduct = useCallback((product: Product) => {
+    setInspectedProductId(product.id);
+  }, []);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -133,6 +143,10 @@ export default function App() {
     }
   }, [store.authError, showToast]);
 
+  if (store.fatalFirestoreError) {
+    throw store.fatalFirestoreError;
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#1A132B]">
       <Navbar
@@ -152,7 +166,7 @@ export default function App() {
           setSelectedCategory('All');
           navigate('essentials');
         }}
-        onSelectProduct={setInspectedProduct}
+        onSelectProduct={handleInspectProduct}
         onNavigate={(view) => {
           if (view === 'essentials') setSelectedCategory('All');
           navigate(view);
@@ -167,7 +181,7 @@ export default function App() {
             getProductQuantity={store.getProductQuantity}
             onAddToCart={handleAddToCart}
             onUpdateQty={store.updateCartQuantity}
-            onInspectProduct={setInspectedProduct}
+            onInspectProduct={handleInspectProduct}
             onNavigate={navigate}
           />
         )}
@@ -182,7 +196,7 @@ export default function App() {
             getProductQuantity={store.getProductQuantity}
             onAddToCart={handleAddToCart}
             onUpdateQty={store.updateCartQuantity}
-            onInspectProduct={setInspectedProduct}
+            onInspectProduct={handleInspectProduct}
           />
         )}
 
@@ -224,8 +238,12 @@ export default function App() {
           <OrderConfirmationView
             order={activeOrder}
             onAdvanceStatus={async (orderId, nextStatus) => {
-              await store.updateOrderStatus(orderId, nextStatus);
-              showToast(`Order ${orderId} updated to "${nextStatus}"`);
+              try {
+                await store.updateOrderStatus(orderId, nextStatus);
+                showToast(`Order ${orderId} updated to "${nextStatus}"`);
+              } catch (err) {
+                showToast(formatFirestoreErrorMessage(err, 'Unable to update order status.'));
+              }
             }}
             onNavigate={navigate}
           />
@@ -264,20 +282,38 @@ export default function App() {
             orders={store.orders}
             bookings={store.bookings}
             onUpdateOrderStatus={async (id, status) => {
-              await store.updateOrderStatus(id, status);
-              showToast(`Order ${id} set to ${status}`);
+              try {
+                await store.updateOrderStatus(id, status);
+                showToast(`Order ${id} set to ${status}`);
+              } catch (err) {
+                showToast(formatFirestoreErrorMessage(err, 'Unable to update order status.'));
+              }
             }}
             onUpdateBookingStatus={async (id, status) => {
-              await store.updateBookingStatus(id, status);
-              showToast(`Booking ${id} set to ${status}`);
+              try {
+                await store.updateBookingStatus(id, status);
+                showToast(`Booking ${id} set to ${status}`);
+              } catch (err) {
+                showToast(formatFirestoreErrorMessage(err, 'Unable to update booking status.'));
+              }
             }}
             onToggleProductAvailability={async (productId) => {
-              await store.toggleProductAvailability(productId);
-              showToast('Product availability updated in Firestore');
+              try {
+                await store.toggleProductAvailability(productId);
+                showToast('Product availability updated in Firestore');
+              } catch (err) {
+                showToast(
+                  formatFirestoreErrorMessage(err, 'Unable to update product availability.')
+                );
+              }
             }}
             onSyncCatalogToFirestore={async () => {
-              await store.syncCatalogToFirestore();
-              showToast('All 20 catalog products synced to Firestore');
+              try {
+                await store.syncCatalogToFirestore();
+                showToast('All 20 catalog products synced to Firestore');
+              } catch (err) {
+                showToast(formatFirestoreErrorMessage(err, 'Unable to sync catalog to Firestore.'));
+              }
             }}
           />
         )}
@@ -305,7 +341,7 @@ export default function App() {
       <ProductModal
         product={inspectedProduct}
         quantityInCart={inspectedProduct ? store.getProductQuantity(inspectedProduct.id) : 0}
-        onClose={() => setInspectedProduct(null)}
+        onClose={() => setInspectedProductId(null)}
         onAdd={handleAddToCart}
         onUpdateQty={store.updateCartQuantity}
         onOpenCart={() => setCartOpen(true)}

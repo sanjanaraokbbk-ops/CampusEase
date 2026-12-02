@@ -15,6 +15,7 @@ import {
   SERVICE_TIME_SLOTS,
 } from '../data/catalog';
 import { CreateBookingInput } from '../hooks/useCampusStore';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
 import {
   CampusService,
   PageView,
@@ -88,8 +89,8 @@ export function ServicesView({
 
   const validate = (): boolean => {
     const nextErrors: Record<string, string> = {};
-    if (!preferredDate) {
-      nextErrors.preferredDate = 'Please choose a preferred date.';
+    if (!preferredDate || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(preferredDate)) {
+      nextErrors.preferredDate = 'Please choose a valid preferred date.';
     } else if (preferredDate < minDate) {
       nextErrors.preferredDate = 'Please select today or an upcoming date.';
     }
@@ -141,7 +142,7 @@ export function ServicesView({
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Unable to save booking right now.');
+      setSubmitError(formatFirestoreErrorMessage(err, 'Unable to save booking right now.'));
     } finally {
       setSubmitting(false);
     }
@@ -446,6 +447,7 @@ export function ServicesView({
                 <input
                   id="srv-name"
                   type="text"
+                  maxLength={100}
                   value={studentName}
                   onChange={(e) => {
                     setStudentName(e.target.value);
@@ -498,6 +500,7 @@ export function ServicesView({
                   <input
                     id="srv-email"
                     type="email"
+                    maxLength={120}
                     value={email}
                     onChange={(e) => {
                       setEmail(e.target.value);
@@ -548,6 +551,7 @@ export function ServicesView({
                 <textarea
                   id="srv-notes"
                   rows={3}
+                  maxLength={400}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Room number, document count, parcel courier name, or preferred instructions..."

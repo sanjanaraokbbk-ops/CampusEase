@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check } from 'lucide-react';
+import { AlertCircle, Check, X } from 'lucide-react';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutView } from './components/CheckoutView';
@@ -41,7 +41,9 @@ export default function App() {
   const [inspectedProductId, setInspectedProductId] = useState<string | null>(null);
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
   const [lastPlacedOrder, setLastPlacedOrder] = useState<Order | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; variant: 'success' | 'error' } | null>(
+    null
+  );
 
   const inspectedProduct = useMemo(
     () => (inspectedProductId ? store.products.find((p) => p.id === inspectedProductId) ?? null : null),
@@ -63,15 +65,16 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  const showToast = useCallback((message: string) => {
-    setToastMessage(message);
+  const showToast = useCallback((message: string, variant: 'success' | 'error' = 'success') => {
+    setToast({ message, variant });
   }, []);
 
   useEffect(() => {
-    if (!toastMessage) return;
-    const timer = window.setTimeout(() => setToastMessage(null), 2600);
+    if (!toast) return;
+    const duration = toast.variant === 'error' ? 7000 : 2800;
+    const timer = window.setTimeout(() => setToast(null), duration);
     return () => window.clearTimeout(timer);
-  }, [toastMessage]);
+  }, [toast]);
 
   const navigate = useCallback((view: PageView, category?: ProductCategory) => {
     if (category) {
@@ -139,7 +142,7 @@ export default function App() {
 
   useEffect(() => {
     if (store.authError) {
-      showToast(store.authError);
+      showToast(store.authError, 'error');
     }
   }, [store.authError, showToast]);
 
@@ -242,7 +245,10 @@ export default function App() {
                 await store.updateOrderStatus(orderId, nextStatus);
                 showToast(`Order ${orderId} updated to "${nextStatus}"`);
               } catch (err) {
-                showToast(formatFirestoreErrorMessage(err, 'Unable to update order status.'));
+                showToast(
+                  formatFirestoreErrorMessage(err, 'Unable to update order status.'),
+                  'error'
+                );
               }
             }}
             onNavigate={navigate}
@@ -286,7 +292,10 @@ export default function App() {
                 await store.updateOrderStatus(id, status);
                 showToast(`Order ${id} set to ${status}`);
               } catch (err) {
-                showToast(formatFirestoreErrorMessage(err, 'Unable to update order status.'));
+                showToast(
+                  formatFirestoreErrorMessage(err, 'Unable to update order status.'),
+                  'error'
+                );
               }
             }}
             onUpdateBookingStatus={async (id, status) => {
@@ -294,7 +303,10 @@ export default function App() {
                 await store.updateBookingStatus(id, status);
                 showToast(`Booking ${id} set to ${status}`);
               } catch (err) {
-                showToast(formatFirestoreErrorMessage(err, 'Unable to update booking status.'));
+                showToast(
+                  formatFirestoreErrorMessage(err, 'Unable to update booking status.'),
+                  'error'
+                );
               }
             }}
             onToggleProductAvailability={async (productId) => {
@@ -303,7 +315,8 @@ export default function App() {
                 showToast('Product availability updated in Firestore');
               } catch (err) {
                 showToast(
-                  formatFirestoreErrorMessage(err, 'Unable to update product availability.')
+                  formatFirestoreErrorMessage(err, 'Unable to update product availability.'),
+                  'error'
                 );
               }
             }}
@@ -312,7 +325,10 @@ export default function App() {
                 await store.syncCatalogToFirestore();
                 showToast('All 20 catalog products synced to Firestore');
               } catch (err) {
-                showToast(formatFirestoreErrorMessage(err, 'Unable to sync catalog to Firestore.'));
+                showToast(
+                  formatFirestoreErrorMessage(err, 'Unable to sync catalog to Firestore.'),
+                  'error'
+                );
               }
             }}
           />
@@ -347,16 +363,38 @@ export default function App() {
         onOpenCart={() => setCartOpen(true)}
       />
 
-      {toastMessage && (
+      {toast && (
         <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 max-w-sm rounded-xl bg-[#2A1254] text-white px-4 py-3 shadow-xl border border-white/10 flex items-center gap-2.5 text-sm font-medium"
+          role={toast.variant === 'error' ? 'alert' : 'status'}
+          aria-live={toast.variant === 'error' ? 'assertive' : 'polite'}
+          className={`fixed bottom-5 right-5 z-50 max-w-md rounded-xl px-4 py-3 shadow-xl border flex items-start gap-2.5 text-sm font-medium ${
+            toast.variant === 'error'
+              ? 'bg-[#450A0A] text-white border-rose-400/30'
+              : 'bg-[#2A1254] text-white border-white/10'
+          }`}
         >
-          <span className="w-5 h-5 rounded-full bg-[#38BDF8]/20 text-[#7DD3FC] inline-flex items-center justify-center shrink-0">
-            <Check className="w-3.5 h-3.5" />
+          <span
+            className={`w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0 mt-0.5 ${
+              toast.variant === 'error'
+                ? 'bg-rose-500/25 text-rose-200'
+                : 'bg-[#38BDF8]/20 text-[#7DD3FC]'
+            }`}
+          >
+            {toast.variant === 'error' ? (
+              <AlertCircle className="w-3.5 h-3.5" />
+            ) : (
+              <Check className="w-3.5 h-3.5" />
+            )}
           </span>
-          <span>{toastMessage}</span>
+          <span className="flex-1 leading-snug">{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="text-white/70 hover:text-white p-0.5 shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
     </div>

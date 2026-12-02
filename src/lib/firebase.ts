@@ -106,7 +106,11 @@ export function formatFirestoreErrorMessage(
     return 'Network error during sign-in. Please check your connection and try again.';
   }
   if (lowerRaw.includes('auth/unauthorized-domain')) {
-    return 'This preview domain is not authorized for Firebase sign-in yet.';
+    const host =
+      typeof window !== 'undefined' && window.location.hostname
+        ? window.location.hostname
+        : 'this domain';
+    return `Domain "${host}" is not authorized for Firebase sign-in yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
   }
   return raw;
 }
